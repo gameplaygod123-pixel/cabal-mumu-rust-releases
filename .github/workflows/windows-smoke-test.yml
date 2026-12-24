@@ -53,4 +53,5 @@ jobs:
             throw "Unexpected result on the Windows runner without MuMu: $probe"
           }
           Write-Host 'Verified: anonymous download, SHA-256, extraction, bundled Python and Rust DLL, native executable startup.'
+          exit 0
 
