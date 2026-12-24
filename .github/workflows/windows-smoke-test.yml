@@ -22,6 +22,8 @@ jobs:
     steps:
       - name: Download, extract and verify the portable release
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
@@ -31,8 +33,8 @@ jobs:
           $bundle = "MuMu-Capture-Rust-${env:RELEASE_TAG}-win-x64"
           $archive = Join-Path $env:RUNNER_TEMP "$bundle.zip"
           $extracted = Join-Path $env:RUNNER_TEMP 'MuMu ทดสอบ release'
-          $download = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$bundle.zip"
-          Invoke-WebRequest -Uri $download -OutFile $archive -TimeoutSec 60
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern "$bundle.zip" --output $archive
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the release ZIP.' }
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:EXPECTED_SHA256) {
             throw 'Published ZIP checksum mismatch.'
           }
@@ -52,6 +54,6 @@ jobs:
           if ($LASTEXITCODE -ne 1 -or $probe -notmatch 'Could not find MuMuManager\.exe') {
             throw "Unexpected result on the Windows runner without MuMu: $probe"
           }
-          Write-Host 'Verified: anonymous download, SHA-256, extraction, bundled Python and Rust DLL, native executable startup.'
+          Write-Host 'Verified: release download, SHA-256, extraction, bundled Python and Rust DLL, native executable startup.'
           exit 0
 
