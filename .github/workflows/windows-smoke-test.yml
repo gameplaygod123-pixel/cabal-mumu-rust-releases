@@ -1,0 +1,56 @@
+name: Windows portable smoke test
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag
+        required: true
+        type: string
+      sha256:
+        description: Expected SHA-256 of the release ZIP
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  smoke-test:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      EXPECTED_SHA256: ${{ inputs.sha256 }}
+    steps:
+      - name: Download, extract and verify the portable release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+$' -or $env:EXPECTED_SHA256 -notmatch '^[a-fA-F0-9]{64}$') {
+            throw 'Invalid release tag or checksum.'
+          }
+          $bundle = "MuMu-Capture-Rust-${env:RELEASE_TAG}-win-x64"
+          $archive = Join-Path $env:RUNNER_TEMP "$bundle.zip"
+          $extracted = Join-Path $env:RUNNER_TEMP 'MuMu ทดสอบ release'
+          $download = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$bundle.zip"
+          Invoke-WebRequest -Uri $download -OutFile $archive -TimeoutSec 60
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:EXPECTED_SHA256) {
+            throw 'Published ZIP checksum mismatch.'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $extracted
+          $portable = Join-Path $extracted $bundle
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'MuMu isolated settings'
+          New-Item -ItemType Directory -Path $env:LOCALAPPDATA | Out-Null
+          foreach ($file in 'Run.bat','mumu-rust-gui.exe','mumu-rust.exe','mumu_rust_core.dll','python-runtime\python.exe') {
+            if (-not (Test-Path -LiteralPath (Join-Path $portable $file) -PathType Leaf)) { throw "Missing: $file" }
+          }
+          $version = (Get-Content -LiteralPath (Join-Path $portable 'version.json') -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:RELEASE_TAG) { throw 'ZIP version mismatch.' }
+          & (Join-Path $portable 'python-runtime\python.exe') -B -X utf8 (Join-Path $portable 'mumu_capture.py') --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled Python/Rust runtime initialization failed.' }
+          $probe = & (Join-Path $portable 'mumu-rust.exe') --native-probe 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 1 -or $probe -notmatch 'Could not find MuMuManager\.exe') {
+            throw "Unexpected result on the Windows runner without MuMu: $probe"
+          }
+          Write-Host 'Verified: anonymous download, SHA-256, extraction, bundled Python and Rust DLL, native executable startup.'
+
